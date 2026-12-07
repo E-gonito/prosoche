@@ -122,6 +122,39 @@ describe('an explicit commit', () => {
 
 		await rm(root, { recursive: true, force: true });
 	});
+
+	it('skips a file the vault ignores rather than failing the whole push', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'prosoche-sync-'));
+		const remote = join(root, 'remote.git');
+		const ours = join(root, 'ours');
+		const git = (dir: string, ...args: string[]) =>
+			execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'pipe' })
+				.toString()
+				.trim();
+		execFileSync('git', ['init', '-q', '--bare', '-b', 'master', remote]);
+		execFileSync('git', ['init', '-q', '-b', 'master', ours]);
+		git(ours, 'config', 'user.name', 't');
+		git(ours, 'config', 'user.email', 't@t');
+		git(ours, 'remote', 'add', 'origin', remote);
+		await writeFile(join(ours, '.gitignore'), '/Journal/\n');
+		await writeFile(join(ours, 'Notes.md'), '# Notes\n');
+		git(ours, 'add', '-A');
+		git(ours, 'commit', '-q', '-m', 'seed');
+		git(ours, 'push', '-q', '-u', 'origin', 'master');
+		await mkdir(join(ours, 'Journal/2026/12'), { recursive: true });
+		await writeFile(join(ours, 'Journal/2026/12/07.md'), '# Day\n');
+		await writeFile(join(ours, 'Notes.md'), '# Notes\n\nMore.\n');
+
+		const sync = new GitSync(ours);
+		sync.markDirty('Journal/2026/12/07.md');
+		sync.markDirty('Notes.md');
+		const status = await sync.flush();
+		await sync.stop();
+
+		expect(status.error).toBeNull();
+		expect(git(remote, 'ls-tree', '-r', '--name-only', 'master').split('\n')).toEqual(['.gitignore', 'Notes.md']);
+		await rm(root, { recursive: true, force: true });
+	});
 });
 
 describe('a pull with local changes', () => {

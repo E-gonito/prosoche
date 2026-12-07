@@ -21,6 +21,15 @@ import { isPrivate, toAbsolute } from './paths';
 import type { ConflictDetail, DiscardResult, PendingFile, SyncProvider, SyncStatus } from './sync';
 
 /**
+ * A git command that prints nothing for this long is killed and the operation
+ * fails with an error on the Sync page. Without it a stalled network (a DNS
+ * resolver that never answers, an ssh handshake that never finishes) holds
+ * the serialised queue forever, and every pull, commit and push behind it
+ * hangs with it.
+ */
+const GIT_SILENCE_MS = 90_000;
+
+/**
  * Paths inside the hub folder that hold state rather than content. They are
  * written through the vault so they survive a restart, but they are never
  * committed and never pulled.
@@ -60,7 +69,7 @@ export class GitSync implements SyncProvider {
 	};
 
 	constructor(private vaultPath: string = config.vaultPath) {
-		this.git = simpleGit(vaultPath);
+		this.git = simpleGit({ baseDir: vaultPath, timeout: { block: GIT_SILENCE_MS } });
 	}
 
 	async status(): Promise<SyncStatus> {
@@ -127,7 +136,7 @@ export class GitSync implements SyncProvider {
 			// Stage only what this app wrote. `add -A` would sweep up changes the
 			// user made in their editor and commit them under a message that
 			// claims otherwise.
-			const staged = paths.length ? paths : [...this.dirty];
+			const staged = await this.unignored(paths.length ? paths : [...this.dirty]);
 			if (staged.length) {
 				await this.git.add(['--', ...staged]);
 				const diff = await this.git.diff(['--cached', '--name-only']);
@@ -380,6 +389,21 @@ export class GitSync implements SyncProvider {
 		await this.git.add(['--', '.gitignore']);
 		await this.git.commit(UNTRACK_SUBJECT);
 		return true;
+	}
+
+	/**
+	 * `paths` without those the vault's .gitignore keeps out of git. Naming an
+	 * ignored path to `git add` fails the whole add, so one ignored note the
+	 * app wrote (a daily note under an ignored Journal/) would otherwise stop
+	 * every push. Tracked files are never dropped: git only ignores untracked
+	 * ones. Never throws; on a git error it returns `paths` unchanged.
+	 */
+	private async unignored(paths: string[]): Promise<string[]> {
+		if (!paths.length) return paths;
+		// Exit 1 means nothing is ignored, which simple-git reports as an error.
+		const out = await this.git.raw(['check-ignore', '--', ...paths]).catch(() => '');
+		const ignored = new Set(out.split('\n').filter(Boolean));
+		return paths.filter((p) => !ignored.has(p));
 	}
 
 	/** Run git operations one at a time; concurrent pull and push corrupt each other. */
