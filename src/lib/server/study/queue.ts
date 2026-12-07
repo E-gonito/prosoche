@@ -20,15 +20,19 @@
  * The first tag on an item names its area, for the label and the prompt.
  *
  * Only `finishItem` and `reopenItem` write, each a one-line rewrite through
- * `parse/task.ts`; nothing else in the note is touched. Each also ticks or
- * unticks the day's plain `Study` line in its daily note (see
- * `withStudyLine`), so the daily template's one study task follows the queue.
+ * `parse/task.ts`; nothing else in the note is touched.
+ *
+ * The daily note carries the item too. The journal template has one study
+ * line, `- [ ] Study` or `- [ ] Study Today Task`; `followDailyStudy` fills
+ * today's with the item, as `- [ ] Study Today Task: <item>`, and from then
+ * on that line and the queue item tick
+ * together, whichever side is ticked (see `reconcileDaily`).
  */
 
 import { FIELD, parseTaskLine, rewriteTaskLine, scanTasks, toTask, type TaskLine } from '../parse/task';
 import { invalid, rewrite, type Written } from '../rewrite';
 import { stepDetails } from './steps';
-import { dailyNotePath } from '../daily';
+import { dailyNotePath, dayOfNote, today } from '../daily';
 import type { StepDetails } from '$lib/shared/study';
 import type { Task } from '$lib/shared/task';
 import type { Vault } from '../vault/index';
@@ -119,17 +123,108 @@ export async function reopenItem(vault: Vault, line: number, raw: string): Promi
 }
 
 /**
- * `content` with its first plain `Study` task ticked (`done`) or unticked,
- * or null when it has none to change. Plain means the words are exactly
- * "Study", whatever time range, quadrant or tags surround them: the daily
- * template's one study line, never an old "Study Rust". Pure.
+ * The words a daily note's study line opens with: `Study`, or the journal
+ * template's `Study Today Task`. A line is the study line when its words are
+ * one of these alone (waiting to be filled) or followed by `: <item>`.
+ */
+const STUDY_LINE = /^(study(?: today task)?)(?::\s*(.*))?$/i;
+
+/** The day's study line: the first unfenced task whose words match `STUDY_LINE`. Pure. */
+function studyLine(content: string): TaskLine | null {
+	return scanTasks(content).find((t) => !t.fenced && STUDY_LINE.test(t.text)) ?? null;
+}
+
+/** The line's own opening words and the item it names, null while it names none. Pure. */
+function studyWords(line: TaskLine): { lead: string; item: string | null } {
+	const m = STUDY_LINE.exec(line.text)!;
+	return { lead: m[1], item: m[2] ? m[2] : null };
+}
+
+/**
+ * `content` with its study line ticked (`done`) or unticked, or null when it
+ * has none in the other state. The line keeps its time range, quadrant and
+ * words; an old per-subject line such as "Study Rust" is never one. Pure.
  */
 export function withStudyLine(content: string, done: boolean): string | null {
+	const found = studyLine(content);
+	if (!found || (found.status === 'done') === done) return null;
 	const lines = content.split('\n');
-	const found = scanTasks(content).find((t) => !t.fenced && t.text.toLowerCase() === 'study' && (t.status === 'done') !== done);
-	if (!found) return null;
 	lines[found.line] = rewriteTaskLine(found.raw, { status: done ? 'done' : 'todo' });
 	return lines.join('\n');
+}
+
+/** What `reconcileDaily` asks for: a new daily note, a queue line to change, or nothing. */
+export type DailyChange =
+	| { kind: 'fill'; daily: string }
+	| { kind: 'finish' | 'reopen'; line: number; raw: string }
+	| null;
+
+/**
+ * Bring `day`'s note and the queue into step. Pure.
+ *
+ * - A study line naming no item yet is filled with the queue's item for the day: the one
+ *   done today, ticked, if there is one, else the next open one. With
+ *   neither, it stays bare.
+ * - A filled `Study: <item>` line ticked while its item is open finishes the
+ *   item on `day`; unticked while its item was done on `day` reopens it. An
+ *   item the line names that the queue no longer has is left alone.
+ *
+ * Never changes the daily note and the queue at once; a caller applies the
+ * one change, and the next event reconciles whatever is left.
+ */
+export function reconcileDaily(daily: string, queue: string, day: string): DailyChange {
+	const line = studyLine(daily);
+	if (!line) return null;
+	const view = queueView(queue, day);
+	const { lead, item: name } = studyWords(line);
+	if (name === null) {
+		const done = view.doneToday.at(-1);
+		const item = done ?? view.next;
+		if (!item) return null;
+		const lines = daily.split('\n');
+		lines[line.line] = rewriteTaskLine(line.raw, { text: `${lead}: ${item.task.text}`, ...(done ? { status: 'done' as const } : {}) });
+		return { kind: 'fill', daily: lines.join('\n') };
+	}
+	const item = scanTasks(queue)
+		.filter((t) => !t.fenced && t.indent === '' && t.text === name)
+		.map((t) => ({ t, doneOn: t.spans.fields.find((f) => f.marker === FIELD.done)?.value || null }))[0];
+	if (!item) return null;
+	const ticked = line.status === 'done';
+	if (ticked && (item.t.status === 'todo' || item.t.status === 'in-progress')) return { kind: 'finish', line: item.t.line, raw: item.t.raw };
+	if (!ticked && line.status === 'todo' && item.t.status === 'done' && item.doneOn === day) return { kind: 'reopen', line: item.t.line, raw: item.t.raw };
+	return null;
+}
+
+/**
+ * Keep today's daily note and the queue in step from here on: after a change
+ * to today's note (from Obsidian, a pull, or this app), apply
+ * `reconcileDaily` once. Only today's note: an old day is history. Returns
+ * the unsubscribe. Side effects: writes at most one line of the daily note
+ * or the queue per change; logs, never throws.
+ */
+export function followDailyStudy(vault: Vault, delayMs = 1000): () => void {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const unsubscribe = vault.subscribe((change) => {
+		const day = dayOfNote(change.path);
+		if (change.kind === 'removed' || !day || day !== today()) return;
+		clearTimeout(timer);
+		timer = setTimeout(() => void syncDailyStudy(vault, day).catch((e) => console.error('[study queue] daily note', e)), delayMs);
+	});
+	return () => {
+		unsubscribe();
+		clearTimeout(timer);
+	};
+}
+
+/** Apply `reconcileDaily` to `day`'s note and the queue once. */
+export async function syncDailyStudy(vault: Vault, day: string): Promise<void> {
+	const path = dailyNotePath(day);
+	const [daily, queue] = await Promise.all([vault.read(path), vault.read(QUEUE_PATH)]);
+	if (!daily.exists || !queue.exists) return;
+	const change = reconcileDaily(daily.content, queue.content, day);
+	if (!change) return;
+	if (change.kind === 'fill') await vault.write(path, change.daily, daily.hash);
+	else await setLine(vault, change.line, change.raw, change.kind === 'finish' ? { status: 'done', done: day } : { status: 'todo', done: null });
 }
 
 /** Best effort: a missing note or a clash leaves the daily note as it was. */

@@ -14,6 +14,8 @@ import { reindexBooks } from './books/search';
 import { GitSync } from './vault/git-sync';
 import { loadWorkspaces, seedWorkspaces, type Workspace } from './workspaces';
 import { followGlossaryCards, syncAllGlossaryCards } from './flashcards/glossary-cards';
+import { followDailyStudy, syncDailyStudy } from './study/queue';
+import { today } from './daily';
 import { loadGraphs, type Graph } from './graph/graphs';
 import { adoptStudyWorkspaces, loadSubjects, type Subject } from './study/subjects';
 import { startNudges } from './focus/nudge';
@@ -169,6 +171,9 @@ function start(): Promise<Hub> {
 			// runs after the hub resolves, so a large first link does not hold up the
 			// first page; syncs queue one at a time either way.
 			followGlossaryCards(vault);
+			// Today's `Study` line names the queue's item and ticks with it.
+			followDailyStudy(vault);
+			void syncDailyStudy(vault, today()).catch((e) => console.error('[hub] study queue', e));
 			void syncAllGlossaryCards(vault).catch((e) => console.error('[hub] syncing glossary cards failed', e));
 			vault.watch();
 			sync.start();
