@@ -136,9 +136,7 @@ export class GitSync implements SyncProvider {
 			// Stage only what this app wrote. `add -A` would sweep up changes the
 			// user made in their editor and commit them under a message that
 			// claims otherwise.
-			const staged = await this.unignored(paths.length ? paths : [...this.dirty]);
-			if (staged.length) {
-				await this.git.add(['--', ...staged]);
+			if (await this.stage(paths.length ? paths : [...this.dirty])) {
 				const diff = await this.git.diff(['--cached', '--name-only']);
 				if (diff.trim()) await this.git.commit(reason);
 			}
@@ -392,18 +390,26 @@ export class GitSync implements SyncProvider {
 	}
 
 	/**
-	 * `paths` without those the vault's .gitignore keeps out of git. Naming an
-	 * ignored path to `git add` fails the whole add, so one ignored note the
-	 * app wrote (a daily note under an ignored Journal/) would otherwise stop
-	 * every push. Tracked files are never dropped: git only ignores untracked
-	 * ones. Never throws; on a git error it returns `paths` unchanged.
+	 * Stage `paths`, and say whether there was anything to stage.
+	 *
+	 * Plain `git add` refuses a path the vault's .gitignore covers, and fails
+	 * the whole add over it, even for a file git already tracks: this vault
+	 * ignores `Journal/` yet tracks its notes and template, so a daily note
+	 * the app wrote stopped every push. Tracked paths are therefore staged
+	 * with `add -u`, which takes them whatever .gitignore says; untracked ones
+	 * the .gitignore covers are dropped, never forced in; the rest are added.
 	 */
-	private async unignored(paths: string[]): Promise<string[]> {
-		if (!paths.length) return paths;
+	private async stage(paths: string[]): Promise<boolean> {
+		if (!paths.length) return false;
+		const tracked = new Set((await this.git.raw(['ls-files', '-z', '--', ...paths])).split('\0').filter(Boolean));
+		const known = paths.filter((p) => tracked.has(p));
+		const fresh = paths.filter((p) => !tracked.has(p));
 		// Exit 1 means nothing is ignored, which simple-git reports as an error.
-		const out = await this.git.raw(['check-ignore', '--', ...paths]).catch(() => '');
-		const ignored = new Set(out.split('\n').filter(Boolean));
-		return paths.filter((p) => !ignored.has(p));
+		const ignored = new Set(fresh.length ? (await this.git.raw(['check-ignore', '--', ...fresh]).catch(() => '')).split('\n').filter(Boolean) : []);
+		const added = fresh.filter((p) => !ignored.has(p));
+		if (known.length) await this.git.raw(['add', '-u', '--', ...known]);
+		if (added.length) await this.git.add(['--', ...added]);
+		return known.length + added.length > 0;
 	}
 
 	/** Run git operations one at a time; concurrent pull and push corrupt each other. */

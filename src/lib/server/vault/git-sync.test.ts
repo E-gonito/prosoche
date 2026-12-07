@@ -123,7 +123,7 @@ describe('an explicit commit', () => {
 		await rm(root, { recursive: true, force: true });
 	});
 
-	it('skips a file the vault ignores rather than failing the whole push', async () => {
+	it('skips an untracked file the vault ignores, and still commits a tracked one under an ignored folder', async () => {
 		const root = await mkdtemp(join(tmpdir(), 'prosoche-sync-'));
 		const remote = join(root, 'remote.git');
 		const ours = join(root, 'ours');
@@ -136,9 +136,12 @@ describe('an explicit commit', () => {
 		git(ours, 'config', 'user.name', 't');
 		git(ours, 'config', 'user.email', 't@t');
 		git(ours, 'remote', 'add', 'origin', remote);
-		await writeFile(join(ours, '.gitignore'), '/Journal/\n');
+		await mkdir(join(ours, 'Journal'), { recursive: true });
+		await writeFile(join(ours, 'Journal/Journal Template.md'), '- [ ] Study Rust\n');
 		await writeFile(join(ours, 'Notes.md'), '# Notes\n');
 		git(ours, 'add', '-A');
+		await writeFile(join(ours, '.gitignore'), '/Journal/\n');
+		git(ours, 'add', '.gitignore');
 		git(ours, 'commit', '-q', '-m', 'seed');
 		git(ours, 'push', '-q', '-u', 'origin', 'master');
 		await mkdir(join(ours, 'Journal/2026/12'), { recursive: true });
@@ -146,13 +149,17 @@ describe('an explicit commit', () => {
 		await writeFile(join(ours, 'Notes.md'), '# Notes\n\nMore.\n');
 
 		const sync = new GitSync(ours);
+		// Tracked although .gitignore now covers its folder, as in the real vault.
+		await writeFile(join(ours, 'Journal/Journal Template.md'), '- [ ] Study\n');
 		sync.markDirty('Journal/2026/12/07.md');
+		sync.markDirty('Journal/Journal Template.md');
 		sync.markDirty('Notes.md');
 		const status = await sync.flush();
 		await sync.stop();
 
 		expect(status.error).toBeNull();
-		expect(git(remote, 'ls-tree', '-r', '--name-only', 'master').split('\n')).toEqual(['.gitignore', 'Notes.md']);
+		expect(git(remote, 'ls-tree', '-r', '--name-only', 'master').split('\n')).toEqual(['.gitignore', 'Journal/Journal Template.md', 'Notes.md']);
+		expect(git(remote, 'show', 'master:Journal/Journal Template.md')).toBe('- [ ] Study');
 		await rm(root, { recursive: true, force: true });
 	});
 });
