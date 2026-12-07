@@ -1,12 +1,21 @@
 <script lang="ts">
 	/**
-	 * The Study index: every subject as a card, and a form for a new subject.
-	 * Each card's Edit and Delete are the shared `EditDetails`, as on every
-	 * module's list; a subject's own pages only show them.
+	 * The Study index: today's one item from the study queue, then every
+	 * subject in play as a card, the parked ones folded away, and a form for
+	 * a new subject. Each card's Edit and Delete are the shared `EditDetails`,
+	 * as on every module's list; a subject's own pages only show them.
+	 *
+	 * The queue card is the whole of today's study: one item, a prompt to
+	 * paste into Claude opened where the work is, and Done. Once an item is
+	 * done today it says so, and the next shows only when asked for.
 	 */
 	import { goto, invalidateAll } from '$app/navigation';
 	import EditDetails from '$lib/components/EditDetails.svelte';
+	import StepText from '$lib/components/StepText.svelte';
 	import { api, saveSubject } from '$lib/client/api';
+	import { copyText } from '$lib/client/copy';
+	import { tutorPrompt } from '$lib/shared/tutor';
+	import type { Task } from '$lib/shared/task';
 
 	let { data } = $props();
 
@@ -21,16 +30,48 @@
 		return result;
 	}
 
-	/** Start a session on the subject the card names, and go straight to it. */
-	async function startNow(slug: string) {
+	const queue = $derived(data.queue);
+	const active = $derived(data.subjects.filter((s) => !s.parked));
+	const parked = $derived(data.subjects.filter((s) => s.parked));
+	/** Asked for one more after the day's item was done. */
+	let more = $state(false);
+	let copied = $state(false);
+	const showNext = $derived(Boolean(queue.next) && (queue.doneToday.length === 0 || more));
+
+	const prompt = $derived(
+		queue.next
+			? tutorPrompt({
+					subject: queue.next.area ? queue.next.area[0].toUpperCase() + queue.next.area.slice(1) : 'study',
+					goal: 'my daily study queue, one small item a day',
+					step: queue.next.task.text,
+					due: null,
+					details: queue.next.details,
+					repo: null,
+					reading: [],
+					setting:
+						'You have been opened where this item happens. If that is a code repository, read what you need in it before we start; if the item is reading or writing, help me with that instead. Keep it to about 30 minutes.',
+					after: queue.upcoming
+				})
+			: ''
+	);
+
+	async function copyPrompt() {
+		await copyText(prompt);
+		copied = true;
+		setTimeout(() => (copied = false), 2000);
+	}
+
+	/** Tick or untick a queue item, and reload so the card moves on. */
+	async function mark(task: Task, action: 'done' | 'undo') {
+		if (saving) return;
 		saving = true;
 		problem = '';
-		const result = await api('/api/study/session', { action: 'start', subject: slug });
-		if (result.ok) await goto('/focus', { invalidateAll: true });
-		else {
-			problem = result.message;
-			saving = false;
-		}
+		const result = await api('/api/study/queue', { action, line: task.line, raw: task.raw });
+		saving = false;
+		if (result.ok) {
+			more = false;
+			await invalidateAll();
+		} else problem = result.message;
 	}
 
 	async function create(event: Event) {
@@ -54,28 +95,42 @@
 		<p>One subject per thing you are learning, each with its own goals and reading.</p>
 	</div>
 
-	{#if data.now}
-		{@const now = data.now}
-		<section class="sheet next" data-testid="study-now">
-			<p class="caps"><i class="dot" style="--dot: {now.color}"></i>{now.running ? 'Running now' : now.at !== null ? `Next block, ${String(Math.floor(now.at / 60)).padStart(2, '0')}:${String(now.at % 60).padStart(2, '0')}` : 'Next block'} · {now.name} · {now.minutes} min</p>
-			<h2>{now.step ?? 'Nothing open here yet'}</h2>
-			{#if now.running}
-				<a class="btn primary" href="/focus" data-testid="study-now-go">Continue</a>
-			{:else if now.step}
-				<button class="btn primary" disabled={saving} onclick={() => startNow(now.slug)} data-testid="study-now-go">Start</button>
-				<a class="small" href="/study/{now.slug}">See the step</a>
-			{:else}
-				<a class="btn primary" href="/study/{now.slug}/plan" data-testid="study-now-go">Plan it</a>
+	<section class="sheet next" data-testid="study-today">
+		{#if !queue.exists}
+			<p class="caps">Today</p>
+			<h2>No study queue yet</h2>
+			<p class="muted small">Make <code>{queue.path}</code>: a checklist of small items, one a day, top to bottom.</p>
+		{:else if showNext && queue.next}
+			{@const item = queue.next}
+			<p class="caps">{more ? 'One more' : 'Today'}{item.area ? ` · #${item.area}` : ''}{item.details.est ? ` · ${item.details.est}` : ''}</p>
+			<h2 data-testid="study-today-item"><StepText text={item.task.text} /></h2>
+			{#if item.details.first}<p class="first"><span class="muted">Start here:</span> <StepText text={item.details.first} /></p>{/if}
+			{#if item.details.parts.length}
+				<ol class="parts">{#each item.details.parts as part, i (i)}<li><StepText text={part} /></li>{/each}</ol>
 			{/if}
-		</section>
-	{/if}
+			<div class="actions">
+				<button class="btn primary" disabled={saving} onclick={() => mark(item.task, 'done')} data-testid="study-today-done">Done</button>
+				<button class="btn" onclick={copyPrompt} data-testid="study-today-prompt">{copied ? 'Copied' : 'Copy prompt for Claude'}</button>
+			</div>
+			<p class="muted small">Paste the prompt into Claude Code opened where the work is. {queue.open - 1} more in <a href={queue.href}>the queue</a>.</p>
+		{:else if queue.doneToday.length}
+			{@const done = queue.doneToday[queue.doneToday.length - 1]}
+			<p class="caps">Today</p>
+			<h2 data-testid="study-today-done-note">Done for today</h2>
+			<p class="muted"><StepText text={done.task.text} /></p>
+			<div class="actions">
+				{#if queue.next}<button class="btn" onclick={() => (more = true)} data-testid="study-today-more">One more</button>{/if}
+				<button class="btn small" disabled={saving} onclick={() => mark(done.task, 'undo')} data-testid="study-today-undo">Undo</button>
+			</div>
+		{:else}
+			<p class="caps">Today</p>
+			<h2>The queue is empty</h2>
+			<p class="muted small">Add the next few small items to <a href={queue.href}>the queue</a>.</p>
+		{/if}
+	</section>
 
 	<p class="label">Subjects</p>
-	{#if data.subjects.length === 0}
-		<p class="empty">No subjects yet. Start one below.</p>
-	{:else}
-		<div class="subjects">
-			{#each data.subjects as subject (subject.slug)}
+	{#snippet card(subject: (typeof data.subjects)[number])}
 				<div class="sheet subject" data-testid="subject-card">
 					<h2><i class="dot" style="--dot: {subject.color}"></i><a class="stretch" href="/study/{subject.slug}">{subject.name}</a></h2>
 					{#if subject.description}<p class="muted small desc">{subject.description}</p>{/if}
@@ -100,8 +155,22 @@
 						/>
 					</div>
 				</div>
-			{/each}
+	{/snippet}
+	{#if active.length === 0}
+		<p class="empty">{parked.length ? 'Every subject is parked.' : 'No subjects yet. Start one below.'}</p>
+	{:else}
+		<div class="subjects">
+			{#each active as subject (subject.slug)}{@render card(subject)}{/each}
 		</div>
+	{/if}
+	{#if parked.length}
+		<details class="parked" data-testid="parked-subjects">
+			<summary class="label">Parked · {parked.length}</summary>
+			<p class="muted small">Set aside for now with <code>parked: true</code> in the subject's file. Remove the line to bring one back.</p>
+			<div class="subjects">
+				{#each parked as subject (subject.slug)}{@render card(subject)}{/each}
+			</div>
+		</details>
 	{/if}
 
 	<p class="label">New subject</p>
@@ -116,8 +185,15 @@
 
 <style>
 	.next { margin-bottom: var(--s5); }
-	.next .caps { margin: 0 0 var(--s2); color: var(--muted); font-size: var(--t13); display: flex; align-items: center; gap: var(--s2); }
-	.next h2 { margin: 0 0 var(--s3); font: 600 var(--t20)/1.35 var(--serif); }
+	.next { display: flex; flex-direction: column; gap: var(--s2); }
+	.next p { margin: 0; }
+	.next .caps { color: var(--muted); font-size: var(--t13); }
+	.next h2 { margin: 0; font: 600 var(--t20)/1.35 var(--serif); }
+	.next .parts { margin: 0; padding-left: var(--s5); font-size: var(--t14); }
+	.next .actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
+	.parked { margin-top: var(--s5); }
+	.parked summary { cursor: pointer; }
+	.parked > p { margin: var(--s2) 0 var(--s3); }
 
 	.subjects { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--s4); }
 	/* The whole card opens the subject, through its name's link stretched over

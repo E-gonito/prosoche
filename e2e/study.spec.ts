@@ -12,6 +12,8 @@ const GOALS = 'Study/Goals.md';
 const READING = 'Study/Reading List.md';
 const AWS = 'Pass AWS Solutions Architect';
 const PAPERS = 'Read three papers a month';
+const QUEUE = 'Study/Queue.md';
+const QUEUE_NOTE = ['# Study queue', '', '- [ ] Find one route in `routes.rb` #rails', '\t- est:: 30m', '\t- first:: Open config/routes.rb', '- [ ] Read APoSD chapter 5 #systems', ''].join('\n');
 
 /** `YYYY-MM-DD`, `offset` days from `from`. */
 function shift(from: string, offset: number): string {
@@ -139,17 +141,49 @@ test.describe('Subject plan', () => {
 	});
 });
 
-test.describe('Today', () => {
-	test('shows the step to do now in a Study next card that opens the subject', async ({ page, request }) => {
+test.describe('The study queue', () => {
+	test.beforeEach(async ({ request }) => {
 		await resetVault(request);
+	});
+
+	test('says how to start one when there is no queue', async ({ page }) => {
+		await page.goto('/study');
+		await expect(page.getByTestId('study-today')).toContainText('No study queue yet');
+	});
+
+	test('offers one item a day: Done ticks it with today’s date, One more and Undo', async ({ page }) => {
+		writeFileSync(`${VAULT}/${QUEUE}`, QUEUE_NOTE);
+		await page.goto('/study');
+		const today = page.getByTestId('study-today');
+		await expect(page.getByTestId('study-today-item')).toHaveText('Find one route in routes.rb');
+		await expect(today).toContainText('#rails · 30m');
+		await expect(today).toContainText('Start here: Open config/routes.rb');
+
+		await page.getByTestId('study-today-done').click();
+		await expect(page.getByTestId('study-today-done-note')).toHaveText('Done for today');
+		expect(vaultFile(QUEUE)).toBe(QUEUE_NOTE.replace('- [ ] Find one route in `routes.rb` #rails', `- [x] Find one route in \`routes.rb\` #rails ✅ ${TODAY}`));
+
+		await page.getByTestId('study-today-more').click();
+		await expect(page.getByTestId('study-today-item')).toHaveText('Read APoSD chapter 5');
+
+		await page.goto('/study');
+		await page.getByTestId('study-today-undo').click();
+		await expect(page.getByTestId('study-today-item')).toHaveText('Find one route in routes.rb');
+		expect(vaultFile(QUEUE)).toBe(QUEUE_NOTE);
+	});
+});
+
+test.describe('Today', () => {
+	test('shows the top of the study queue, not every subject’s goals, and opens Study', async ({ page, request }) => {
+		await resetVault(request);
+		writeFileSync(`${VAULT}/${QUEUE}`, QUEUE_NOTE);
 		await page.goto('/today');
 		const card = page.locator('[data-testid="module-card"][data-module="study"]');
-		await expect(card).toContainText('Study next');
-		await expect(card).toContainText('Two practice exams');
-		await expect(card).toContainText(`${AWS} · step 2 of 2`);
-		await card.getByRole('link', { name: /Two practice exams/ }).click();
-		await expect(page).toHaveURL(BASE);
-		await expect(page.getByTestId('step-now')).toContainText('Two practice exams');
+		await expect(card).toContainText('Study today');
+		await expect(card).toContainText('Find one route in routes.rb');
+		await expect(card).not.toContainText('Two practice exams');
+		await card.getByRole('link', { name: /Find one route/ }).click();
+		await expect(page).toHaveURL('/study');
 	});
 });
 
@@ -216,20 +250,6 @@ test.describe('A study session', () => {
 		await expect(page.getByTestId('week')).toContainText('0 sessions');
 	});
 
-	test('/study offers the next block’s step with one Start, and nothing when nothing is blocked', async ({ page }) => {
-		await page.goto('/study');
-		await expect(page.getByTestId('study-now')).toHaveCount(0);
-
-		withBlock();
-		await page.goto('/study');
-		await expect(page.getByTestId('study-now')).toContainText('Two practice exams');
-		await page.getByTestId('study-now-go').click();
-		await expect(page).toHaveURL('/focus');
-
-		await page.goto('/study');
-		await expect(page.getByTestId('study-now')).toContainText('Running now');
-		await expect(page.getByTestId('study-now-go')).toHaveText('Continue');
-	});
 
 	test('late dates are moved to today from the card, in the goal’s file only', async ({ page }) => {
 		await page.goto(BASE);

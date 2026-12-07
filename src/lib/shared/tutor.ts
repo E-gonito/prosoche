@@ -19,6 +19,13 @@ export interface TutorContext {
 	repo: string | null;
 	/** Titles, with links where there are any. */
 	reading: string[];
+	/**
+	 * Where the work happens when there is no `repo`, said in a sentence: for a
+	 * queue item, that Claude has been opened in the codebase it is about.
+	 */
+	setting?: string;
+	/** What comes after this step, so the tutor knows where it leads. */
+	after?: string[];
 }
 
 /** The prompt to paste into Claude Code. Pure. */
@@ -30,10 +37,11 @@ export function tutorPrompt(c: TutorContext): string {
 		'## The step',
 		`${c.step}${c.due ? ` (due ${c.due})` : ''}`,
 		`It is part of the goal "${c.goal}".${est}`,
-		...(c.repo ? [`We are working in ${c.repo}. Read what you need in it, including any exercise notes and tests, before we start.`] : []),
+		...(c.repo ? [`We are working in ${c.repo}. Read what you need in it, including any exercise notes and tests, before we start.`] : c.setting ? [c.setting] : []),
 		...(c.details.first ? ['', `My planned first move: ${c.details.first}`] : []),
 		...(c.details.parts.length ? ['', 'My planned parts:', ...c.details.parts.map((p, i) => `${i + 1}. ${p}`)] : []),
 		...(c.reading.length ? ['', 'Reading for this goal:', ...c.reading.map((r) => `- ${r}`)] : []),
+		...(c.after?.length ? ['', 'Coming after this one (do not start them; only so you know where this leads):', ...c.after.map((a) => `- ${a}`)] : []),
 		'',
 		'## How to tutor me',
 		'- Never give me the answer, and never write the code that solves the step. Ask me one question at a time and wait for my reply.',

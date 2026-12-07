@@ -312,6 +312,8 @@ export interface TaskEdit {
 	text?: string;
 	/** Due date as `YYYY-MM-DD`, or null to remove it. */
 	due?: string | null;
+	/** Done date (`\u2705`) as `YYYY-MM-DD`, or null to remove it. */
+	done?: string | null;
 	/** The task's own id, or null to remove it. */
 	id?: string | null;
 	/** Ids this task waits on. An empty list or null removes the field. */
@@ -375,6 +377,7 @@ export function rewriteTaskLine(raw: string, edit: TaskEdit): string {
 	}
 
 	if (edit.due !== undefined) field(raw, task, FIELD.due, edit.due, patches, appended);
+	if (edit.done !== undefined) field(raw, task, FIELD.done, edit.done, patches, appended);
 	if (edit.id !== undefined) field(raw, task, FIELD.id, edit.id, patches, appended);
 	if (edit.blockedBy !== undefined) {
 		const ids = edit.blockedBy?.filter(Boolean) ?? [];

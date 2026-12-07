@@ -21,7 +21,14 @@ describe('tutorPrompt', () => {
 
 	it('leaves out what the step does not have', () => {
 		const prompt = tutorPrompt({ ...base, due: null, details: { est: null, first: null, parts: [] }, repo: null, reading: [] });
-		expect(prompt).not.toMatch(/\(due |It should take about|We are working in|My planned first move|My planned parts|Reading for this goal/);
+		expect(prompt).not.toMatch(/\(due |It should take about|We are working in|My planned first move|My planned parts|Reading for this goal|Coming after/);
+	});
+
+
+	it('says where the work happens without a repo, and what comes after', () => {
+		const prompt = tutorPrompt({ ...base, repo: null, setting: 'You are opened in the codebase this is about.', after: ['Read the controller'] });
+		expect(prompt).toContain('You are opened in the codebase this is about.');
+		expect(prompt).toMatch(/Coming after this one[^\n]*\n- Read the controller/);
 	});
 });
 

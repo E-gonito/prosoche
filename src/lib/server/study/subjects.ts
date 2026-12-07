@@ -19,7 +19,7 @@
  *     ---
  *
  * The first folder is the home; a file naming none is homed at
- * `Study/<name>`. `tag:` is optional and, when there, puts notes carrying it
+ * `Study/<name>`. `parked: true` sets a subject aside (see `Subject.parked`). `tag:` is optional and, when there, puts notes carrying it
  * in scope too.
  *
  * This module is the one place that reads and writes that file, so a page
@@ -51,6 +51,13 @@ export interface Subject extends SubjectRef {
 	aliases: string[];
 	/** Its definition file, `_hub/subjects/<slug>.md`. */
 	path: string;
+	/**
+	 * `parked: true` in its file: set aside for now. A parked subject keeps
+	 * its pages and notes but leaves the sidebar and sits folded away under
+	 * Parked on the Study index, so the subjects in play are the only ones in
+	 * view.
+	 */
+	parked: boolean;
 	files: {
 		goals: string;
 		reading: string;
@@ -226,6 +233,7 @@ export function readSubject(path: string, content: string): Subject {
 		scope: { folders: folders.length ? folders : [home], tags: tag ? [tag] : [] },
 		aliases: strList(fm.aliases),
 		path,
+		parked: fm.parked === true || fm.parked === 'true',
 		files: {
 			goals: `${home}/Goals.md`,
 			reading: `${home}/Reading List.md`,

@@ -25,6 +25,7 @@ import { compareTasks, isOpen, OPEN_STATUSES, tally, type Task } from '$lib/shar
 import { compareCards } from '$lib/shared/kanban';
 import type { Owner, TodayData, TodayEvent, WorkspaceGroup } from '$lib/shared/today';
 import type { Vault } from './vault/index';
+import type { Subject } from './study/subjects';
 
 export type { Owner, WorkspaceGroup, TodayData };
 
@@ -82,6 +83,12 @@ interface TodayDeps {
 	vault: Vault;
 	index: NoteIndex;
 	workspaces: Workspace[];
+	/**
+	 * Study subjects. Their goals' dated steps are a long-range plan, not
+	 * chores, so they never count as overdue here; Study's own queue says
+	 * what to study today.
+	 */
+	subjects?: Subject[];
 }
 
 /**
@@ -98,7 +105,7 @@ interface TodayDeps {
  * Monday's page or Friday's.
  */
 export async function loadToday(deps: TodayDeps, day: DayKey, options: { now?: Date } = {}): Promise<TodayDashboard> {
-	const { vault, index, workspaces } = deps;
+	const { vault, index, workspaces, subjects = [] } = deps;
 	const real = todayKey(options.now);
 	const path = dailyNotePath(day);
 	const note = await vault.read(path);
@@ -123,7 +130,7 @@ export async function loadToday(deps: TodayDeps, day: DayKey, options: { now?: D
 			statuses: OPEN_STATUSES,
 			dueOnOrBefore: shiftDay(real, -1),
 			excludeDailyNotes: true,
-			excludePrefixes: [`${config.hubFolder}/`],
+			excludePrefixes: [`${config.hubFolder}/`, ...subjects.map((s) => s.files.goals)],
 			limit: OVERDUE_LIMIT
 		})
 		.filter((t) => isOpen(t) && !boards.has(t.path))

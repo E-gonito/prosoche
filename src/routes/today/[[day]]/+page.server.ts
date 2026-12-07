@@ -19,7 +19,7 @@ export const load: PageServerLoad = async ({ params }): Promise<TodayData> => {
 	const day = params.day ?? today();
 	const h = await hub();
 	const [dashboard, cards] = await Promise.all([
-		loadToday({ vault: h.vault, index: h.index, workspaces: await h.workspaces() }, day),
+		loadToday({ vault: h.vault, index: h.index, workspaces: await h.workspaces(), subjects: await h.subjects() }, day),
 		todayCards({ day, hub: h })
 	]);
 	return { ...dashboard, cards };

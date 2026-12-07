@@ -26,6 +26,7 @@
 	import MasterNote from '$lib/components/MasterNote.svelte';
 	import Draft from '$lib/components/Draft.svelte';
 	import { tutorCommand, tutorPrompt } from '$lib/shared/tutor';
+	import { copyText } from '$lib/client/copy';
 	import { api, editTask } from '$lib/client/api';
 	import { dueLabel } from '$lib/shared/kanban';
 	import { daysBetween } from '$lib/shared/time';
@@ -101,24 +102,9 @@
 	);
 	const command = $derived(tutorCommand(focus?.repo ?? null));
 
-	/**
-	 * Copy `text`. The page is served over plain http on the tailnet, where
-	 * the async clipboard API is not offered, so a hidden selection and the
-	 * older copy command stand in for it.
-	 */
+	/** Copy `text`, and say so on its button for two seconds. */
 	async function copy(text: string, what: string) {
-		try {
-			await navigator.clipboard.writeText(text);
-		} catch {
-			const area = document.createElement('textarea');
-			area.value = text;
-			area.style.position = 'fixed';
-			area.style.opacity = '0';
-			document.body.appendChild(area);
-			area.select();
-			document.execCommand('copy');
-			area.remove();
-		}
+		await copyText(text);
 		copied = what;
 		setTimeout(() => (copied = ''), 2000);
 	}

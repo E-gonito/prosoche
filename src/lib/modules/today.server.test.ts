@@ -134,7 +134,7 @@ describe('flashcardsDue, the one shipped contributor', () => {
 	});
 });
 
-describe('studyNext', () => {
+describe('studyToday', () => {
 	let root: string;
 	let vault: Vault;
 	let index: NoteIndex;
@@ -164,30 +164,26 @@ describe('studyNext', () => {
 	});
 	const study = async (day = '2026-10-02') => (await todayCards({ day, hub: fakeHub() })).find((c) => c.module === 'study');
 
-	it('is absent when no subject has a step open', async () => {
+	it('is absent without a queue, or with nothing left in it', async () => {
 		expect(await study()).toBeUndefined();
-		await vault.write('Study/CS/Goals.md', '## Networks\n- [x] TCP\n');
+		await vault.write('Study/Queue.md', '- [x] all done ✅ 2026-09-01\n');
 		expect(await study()).toBeUndefined();
 	});
 
-	it('gives the step to do now in the goal in focus, which step it is and when it is due', async () => {
-		await vault.write('Study/CS/Goals.md', '## Done\n- [x] all\n\n## Networks\n- [x] TCP\n- [ ] `dig` a DNS name 📅 2026-10-11\n- [ ] BGP\n');
+	it('gives the one item at the top of the queue, never a subject’s goals', async () => {
+		await vault.write('Study/CS/Goals.md', '## Networks\n- [ ] DNS 📅 2026-09-30\n');
+		await vault.write('Study/Queue.md', '- [x] Find a route #rails ✅ 2026-10-01\n- [ ] Read `routes.rb` #rails\n\t- est:: 30m\n- [ ] Next one\n');
 		expect(await study()).toEqual({
 			module: 'study',
-			title: 'Study next',
+			title: 'Study today',
 			href: '/study',
-			items: [{ text: 'dig a DNS name', meta: 'Networks · step 2 of 3 · due 11 Oct', href: '/study/cs' }]
+			items: [{ text: 'Read routes.rb', meta: 'rails · 30m', href: '/study' }]
 		});
 	});
 
-	it('says late once the step’s day has passed, and names subjects when there are several', async () => {
-		await vault.write('Study/CS/Goals.md', '## Networks\n- [ ] DNS 📅 2026-09-30\n');
-		await vault.write('_hub/subjects/fil.md', '---\nname: Filipino\nfolders:\n  - Study/Filipino\n---\n');
-		await vault.write('Study/Filipino/Goals.md', '---\nfocus: Verbs\n---\n## Nouns\n- [ ] aso\n\n## Verbs\n- [ ] kumain\n');
-		const card = await study();
-		expect(card?.items.map((i) => [i.text, i.meta])).toEqual([
-			['DNS', 'CS · Networks · step 1 of 1 · late, due 30 Sept'],
-			['kumain', 'Filipino · Verbs · step 1 of 1']
-		]);
+	it('says the day is done once an item was ticked today, and holds the next for tomorrow', async () => {
+		await vault.write('Study/Queue.md', '- [x] Find a route #rails ✅ 2026-10-02\n- [ ] Next one\n');
+		expect((await study())?.items).toEqual([{ text: 'Done for today: Find a route', href: '/study' }]);
+		expect((await study('2026-10-03'))?.items[0].text).toBe('Next one');
 	});
 });

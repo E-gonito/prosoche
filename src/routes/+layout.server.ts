@@ -29,7 +29,7 @@ export const load: LayoutServerLoad = async ({ depends }) => {
 	const sub: Record<string, SubItem[]> = {
 		w: all.map((w) => ({ href: `/w/${w.slug}`, title: w.name, color: w.color })),
 		glossary: (await glossaries(vault, all)).map((g) => ({ href: `/glossary/${g.slug}`, title: g.name, color: g.color })),
-		study: (await subjects()).map((s) => ({ href: `/study/${s.slug}`, title: s.name, color: s.color })),
+		study: (await subjects()).filter((s) => !s.parked).map((s) => ({ href: `/study/${s.slug}`, title: s.name, color: s.color })),
 		graph: (await graphs()).map((g) => ({ href: `/graph/${g.slug}`, title: g.name, color: g.color })),
 		cute: (await characters(vault)).map((c) => ({ href: `/cute/${c.slug}`, title: c.name, color: '#d16b95' }))
 	};

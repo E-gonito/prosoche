@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NoteIndex } from './index/index';
 import { Vault } from './vault/index';
+import { readSubject } from './study/subjects';
 import { loadToday, summaryLine } from './today';
 import type { Workspace } from './workspaces';
 
@@ -97,6 +98,16 @@ describe('loadToday', () => {
 		expect(data.overdue.map((t) => t.text)).toContain('Overdue report');
 		expect(data.overdue.map((t) => t.text)).not.toContain('Due later this week');
 		expect(data.overdueOwners[`Work/Tasks.md:2`]?.slug).toBe('work');
+	});
+
+	it('never counts a study goal’s dated step as overdue', async () => {
+		const goals = '## Rails\n- [ ] Trace an endpoint 📅 2026-09-01\n';
+		await vault.write('Study/Rails/Goals.md', goals);
+		index.put('Study/Rails/Goals.md', goals);
+		const subjects = [readSubject('_hub/subjects/rails.md', '---\nname: Rails\nfolders:\n  - Study/Rails\n---\n')];
+		const data = await loadToday({ vault, index, workspaces: WORKSPACES, subjects }, DAY, { now: now() });
+		expect(data.overdue.map((t) => t.text)).toContain('Overdue report');
+		expect(data.overdue.map((t) => t.text)).not.toContain('Trace an endpoint');
 	});
 
 	it('keeps overdue anchored to the real today, not the day being viewed', async () => {

@@ -271,6 +271,13 @@ describe('rewriting fields and tags', () => {
 		expect(rewriteTaskLine('- [ ] Renew it 📅 2026-09-23', { due: null })).toBe('- [ ] Renew it');
 	});
 
+	it('stamps and clears a done date the way the Tasks plugin writes it', () => {
+		expect(rewriteTaskLine('- [ ] Read the routes file #rails', { status: 'done', done: '2026-12-08' })).toBe(
+			'- [x] Read the routes file #rails ✅ 2026-12-08'
+		);
+		expect(rewriteTaskLine('- [x] Read it ✅ 2026-12-08', { status: 'todo', done: null })).toBe('- [ ] Read it');
+	});
+
 	it('writes a quadrant before the emoji fields, where this vault puts it', () => {
 		expect(rewriteTaskLine('- [ ] Renew it 📅 2026-09-23', { quadrant: 1 })).toBe(
 			'- [ ] Renew it `Q1` 📅 2026-09-23'

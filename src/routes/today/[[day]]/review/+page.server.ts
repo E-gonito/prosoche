@@ -14,5 +14,5 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ params }) => {
 	if (params.day !== undefined && !isDayKey(params.day)) error(404, 'Not a date');
 	const h = await hub();
-	return loadToday({ vault: h.vault, index: h.index, workspaces: await h.workspaces() }, params.day ?? today());
+	return loadToday({ vault: h.vault, index: h.index, workspaces: await h.workspaces(), subjects: await h.subjects() }, params.day ?? today());
 };

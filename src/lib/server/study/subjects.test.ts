@@ -37,7 +37,12 @@ describe('readSubject', () => {
 
 	it('homes a subject naming no folder at Study/<name>, in scope on its own, with no tag', () => {
 		const bare = readSubject('_hub/subjects/bare.md', '---\nname: Bare\n---\n');
-		expect(bare).toMatchObject({ home: 'Study/Bare', scope: { folders: ['Study/Bare'], tags: [] } });
+		expect(bare).toMatchObject({ home: 'Study/Bare', scope: { folders: ['Study/Bare'], tags: [] }, parked: false });
+	});
+
+	it('is parked only when its file says `parked: true`', () => {
+		expect(readSubject('_hub/subjects/rust.md', '---\nname: Rust\nparked: true\n---\n').parked).toBe(true);
+		expect(readSubject('_hub/subjects/rust.md', '---\nname: Rust\nparked: false\n---\n').parked).toBe(false);
 	});
 });
 
