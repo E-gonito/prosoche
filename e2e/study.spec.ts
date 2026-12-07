@@ -90,7 +90,7 @@ test.describe('Subject plan', () => {
 
 		await expect(page.getByTestId('focus').getByRole('heading')).toHaveText(PAPERS);
 		await expect(page.getByTestId('step-now')).toContainText('Paper one');
-		expect(vaultFile(GOALS)).toBe(before.split('\n').map((l, i) => (i === index ? '- [x] Two practice exams 📅 2026-11-20' : l)).join('\n'));
+		expect(vaultFile(GOALS)).toBe(before.split('\n').map((l, i) => (i === index ? '- [x] Two practice exams 📅 2099-11-20' : l)).join('\n'));
 	});
 
 	test('a goal picked and finished says so, and offers the next', async ({ page }) => {
@@ -235,7 +235,7 @@ test.describe('A study session', () => {
 		await page.goto(BASE);
 		await expect(page.getByTestId('late')).toHaveCount(0);
 
-		writeFileSync(`${VAULT}/${GOALS}`, vaultFile(GOALS).replace('📅 2026-11-20', `📅 ${shift(TODAY, -3)}`));
+		writeFileSync(`${VAULT}/${GOALS}`, vaultFile(GOALS).replace('📅 2099-11-20', `📅 ${shift(TODAY, -3)}`));
 		await page.reload();
 		await expect(page.getByTestId('late')).toContainText('1 date has passed, the oldest by 3 days');
 		await page.getByTestId('replan').click();
@@ -265,7 +265,7 @@ test.describe('Goals', () => {
 
 		await page.getByTestId('milestone').filter({ hasText: 'Two practice exams' }).locator('input').click();
 
-		expect(await waitForFile(GOALS, (c) => c.split('\n')[index] === '- [x] Two practice exams 📅 2026-11-20')).toBe(true);
+		expect(await waitForFile(GOALS, (c) => c.split('\n')[index] === '- [x] Two practice exams 📅 2099-11-20')).toBe(true);
 		const after = vaultFile(GOALS).split('\n');
 		const changed = after.map((l, i) => (l === before[i] ? null : i)).filter((i) => i !== null);
 		expect(changed).toEqual([index]);

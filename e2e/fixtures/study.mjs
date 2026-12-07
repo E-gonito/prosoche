@@ -6,6 +6,9 @@
  * All under `Study/`, the subject's home, so these land in the same scope
  * the base vault's `Study/Algorithms.md` and `Study/Syllabus.md` already
  * occupy.
+ *
+ * Dates are in 2099 so nothing here goes overdue as the real calendar moves
+ * on; a test that wants a late date writes one relative to today.
  */
 
 export default function () {
@@ -15,9 +18,9 @@ export default function () {
 			'weekly_hours: 6',
 			'---',
 			'## Pass AWS Solutions Architect',
-			'target:: 2026-12-15',
-			'- [x] Finish the networking module 📅 2026-10-05',
-			'- [ ] Two practice exams 📅 2026-11-20',
+			'target:: 2099-12-15',
+			'- [x] Finish the networking module 📅 2099-10-05',
+			'- [ ] Two practice exams 📅 2099-11-20',
 			'',
 			'## Read three papers a month',
 			'- [ ] Paper one',
