@@ -16,6 +16,8 @@ avoided. Study now shows one small thing a day.
 - **Copy prompt for Claude** fills the tutor prompt (`shared/tutor.ts`) for
   the item, plus the next two items. Paste it into Claude Code opened where
   the work is, such as the company repo, which this app cannot see.
+- Done also ticks the plain `- [ ] Study` line in that day's daily note, and
+  Undo unticks it. The daily template has one study line, not one a subject.
 - `parked: true` in a subject's file takes it out of the sidebar and folds
   it under Parked on the Study index.
 - A subject's `Goals.md` dates never count as overdue on Today. Goals stay as

@@ -3,7 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Vault } from '../vault/index';
-import { QUEUE_PATH, finishItem, queueView, readQueue, reopenItem } from './queue';
+import { QUEUE_PATH, finishItem, queueView, readQueue, reopenItem, withStudyLine } from './queue';
+import { dailyNotePath } from '../daily';
 
 const DAY = '2026-12-08';
 
@@ -46,6 +47,20 @@ describe('queueView', () => {
 	});
 });
 
+describe('withStudyLine', () => {
+	const NOTE = '# Tasks\n- [ ] Study Rust `Q2`\n- [ ] 21:00 - 21:30 Study `Q2`\n- [ ] Walk the dogs\n';
+
+	it('ticks only the plain Study line, keeping its time and quadrant', () => {
+		expect(withStudyLine(NOTE, true)).toBe(NOTE.replace('- [ ] 21:00 - 21:30 Study', '- [x] 21:00 - 21:30 Study'));
+	});
+
+	it('unticks it again, and has nothing to do without one', () => {
+		expect(withStudyLine(withStudyLine(NOTE, true)!, false)).toBe(NOTE);
+		expect(withStudyLine(NOTE, false)).toBeNull();
+		expect(withStudyLine('- [ ] Study Rust\n', true)).toBeNull();
+	});
+});
+
 describe('finishItem and reopenItem', () => {
 	let root: string;
 	let vault: Vault;
@@ -71,6 +86,16 @@ describe('finishItem and reopenItem', () => {
 
 		expect((await reopenItem(vault, 5, '- [x] Read that action and say what it does #rails ✅ 2026-12-08')).ok).toBe(true);
 		expect((await vault.read(QUEUE_PATH)).content).toBe(NOTE);
+	});
+
+	it('ticks the day’s Study line in its daily note, and Undo unticks it', async () => {
+		const daily = dailyNotePath(DAY);
+		await vault.write(daily, '# Tasks\n- [ ] Study `Q2`\n');
+		const raw = '- [ ] Read that action and say what it does #rails';
+		await finishItem(vault, 5, raw, DAY);
+		expect((await vault.read(daily)).content).toBe('# Tasks\n- [x] Study `Q2`\n');
+		await reopenItem(vault, 5, '- [x] Read that action and say what it does #rails ✅ 2026-12-08');
+		expect((await vault.read(daily)).content).toBe('# Tasks\n- [ ] Study `Q2`\n');
 	});
 
 	it('refuses, writing nothing, when the line has changed since the page loaded', async () => {

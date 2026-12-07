@@ -20,12 +20,15 @@
  * The first tag on an item names its area, for the label and the prompt.
  *
  * Only `finishItem` and `reopenItem` write, each a one-line rewrite through
- * `parse/task.ts`; nothing else in the note is touched.
+ * `parse/task.ts`; nothing else in the note is touched. Each also ticks or
+ * unticks the day's plain `Study` line in its daily note (see
+ * `withStudyLine`), so the daily template's one study task follows the queue.
  */
 
 import { FIELD, parseTaskLine, rewriteTaskLine, scanTasks, toTask, type TaskLine } from '../parse/task';
 import { invalid, rewrite, type Written } from '../rewrite';
 import { stepDetails } from './steps';
+import { dailyNotePath } from '../daily';
 import type { StepDetails } from '$lib/shared/study';
 import type { Task } from '$lib/shared/task';
 import type { Vault } from '../vault/index';
@@ -98,13 +101,41 @@ export async function readQueue(vault: Vault, day: string): Promise<QueueView> {
  * Obsidian moved things), nothing is written and the caller is told to
  * reload. Rewrites that one line only.
  */
-export function finishItem(vault: Vault, line: number, raw: string, day: string): Promise<Written> {
-	return setLine(vault, line, raw, { status: 'done', done: day });
+export async function finishItem(vault: Vault, line: number, raw: string, day: string): Promise<Written> {
+	const result = await setLine(vault, line, raw, { status: 'done', done: day });
+	if (result.ok) await markDailyStudy(vault, day, true);
+	return result;
 }
 
-/** Undo `finishItem`: open the item again and drop its done date. Same guard. */
-export function reopenItem(vault: Vault, line: number, raw: string): Promise<Written> {
-	return setLine(vault, line, raw, { status: 'todo', done: null });
+/**
+ * Undo `finishItem`: open the item again and drop its done date, and untick
+ * the daily `Study` line of the day it was done. Same guard.
+ */
+export async function reopenItem(vault: Vault, line: number, raw: string): Promise<Written> {
+	const doneOn = parseTaskLine(raw)?.spans.fields.find((f) => f.marker === FIELD.done)?.value;
+	const result = await setLine(vault, line, raw, { status: 'todo', done: null });
+	if (result.ok && doneOn) await markDailyStudy(vault, doneOn, false);
+	return result;
+}
+
+/**
+ * `content` with its first plain `Study` task ticked (`done`) or unticked,
+ * or null when it has none to change. Plain means the words are exactly
+ * "Study", whatever time range, quadrant or tags surround them: the daily
+ * template's one study line, never an old "Study Rust". Pure.
+ */
+export function withStudyLine(content: string, done: boolean): string | null {
+	const lines = content.split('\n');
+	const found = scanTasks(content).find((t) => !t.fenced && t.text.toLowerCase() === 'study' && (t.status === 'done') !== done);
+	if (!found) return null;
+	lines[found.line] = rewriteTaskLine(found.raw, { status: done ? 'done' : 'todo' });
+	return lines.join('\n');
+}
+
+/** Best effort: a missing note or a clash leaves the daily note as it was. */
+async function markDailyStudy(vault: Vault, day: string, done: boolean): Promise<void> {
+	const path = dailyNotePath(day);
+	if ((await vault.read(path)).exists) await rewrite(vault, path, (c) => withStudyLine(c, done), 3);
 }
 
 async function setLine(vault: Vault, line: number, raw: string, edit: Parameters<typeof rewriteTaskLine>[1]): Promise<Written> {
